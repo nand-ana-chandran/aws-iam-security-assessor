@@ -1,0 +1,7 @@
+# Resource-based policy public-access check
+
+`src/resource_policy.py` provides a standalone check for broadly accessible actions in a resource-based policy. It accepts a decoded resource-policy document and reports statement actions when an Allow statement has a broad principal or a recognized broad condition. Supported principal forms are strings, lists of strings, and AWS/Federated/Service mappings.
+
+Conditions are considered useful constraints when they use the reviewed ARN, account, organization, user ID, CIDR, VPC, VPC endpoint, or SAML audience keys with supported positive operators. Broad values include wildcard accounts/ARNs, `/0` CIDRs, `o-*` organizations, non-trailing user-ID wildcards, and wildcards in other recognized condition values. Explicit Deny statements are ignored. Weak or unrecognized condition keys do not constrain a wildcard principal. Tests cover wildcard principals, source ARNs, private CIDRs, organization IDs, and user-ID patterns.
+
+Run the analyzer on a local file with `python -m src.cli scan-resource-policy -i policy.json --output-json findings.json`. The IAM `GetAccountAuthorizationDetails` download format does not include arbitrary S3/SNS/etc. resource policies, so the account scanner cannot discover them automatically. The JSON result lists unique exposed actions under a broad-principal finding. Results indicate broad access patterns; they do not evaluate all AWS policy semantics.

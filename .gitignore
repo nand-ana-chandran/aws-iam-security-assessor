@@ -1,0 +1,45 @@
+# Python environments, bytecode, and test/tool caches
+.venv/
+venv/
+**/.venv/
+**/venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Node dependencies and build output
+node_modules/
+web/dist/
+dist/
+build/
+
+# Local environment files and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local scan output and downloaded AWS account snapshots
+/reports/
+/findings.json
+/report.html
+/account-findings.json
+/resource-findings.json
+*-findings.json
+*-assessment.html
+/authorization-details.json
+/authorization-details-*.json
+*.authorization-details.json
+!/examples/authorization-details.json
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
