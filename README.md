@@ -29,21 +29,27 @@ The parser validates supported input structure; the detector matches permissions
 ## Features
 
 - Scan one IAM policy or an uploaded/local account authorization-details snapshot.
+- Assess a bounded batch of IAM policy JSON files independently, retaining valid findings and per-file validation failures together.
 - Detect broad resource exposure, sensitive data reads, data and infrastructure modifications, tagging/ABAC changes, network exposure, credentials exposure, privilege escalation, and service wildcards.
 - Display AWS access-level metadata separately from security-impact categories.
 - Apply YAML exclusions for policies, principals, and actions.
-- Generate JSON reports and executive-first HTML reports with a severity distribution chart, category summary, prioritized recommendations, detailed findings, and print-friendly methodology/limitations.
+- Generate schema-compatible JSON and standalone HTML reports with severity donut charts, risk-category bars, bulk per-policy severity charts, concise executive summaries, category-grouped findings and print-friendly methodology/limitations.
+- Filter bulk findings by severity, source filename, available IAM principals, or service/action; download consolidated JSON and HTML reports.
+- Generate proposal-only least-privilege reviews from single-policy findings or a selected account-snapshot finding, compare and structurally validate the associated policy, and download it only after explicit user acknowledgement.
+- Save completed single, bulk, and account assessments to local SQLite history; reopen results without rescanning, compare two assessments, and remove individual or all history records.
 - Run offline with local files. AWS collection commands are separate, optional CLI operations and are never run by the web interface.
 
 ## Synthetic-data scope and security
 
 All checked-in files in `examples/` are synthetic fixtures. Names, policies, and account identifiers are fictional and are provided for testing and demonstrations only. The web interface analyzes the policy or authorization-details snapshot supplied by the user and does not connect to AWS. Tests use synthetic data and fake AWS clients. The CLI includes separate AWS collection commands; those make network calls only when explicitly invoked by the user. Treat downloaded account snapshots and generated reports as sensitive.
 
+Assessment history is saved only when the user selects **Save current assessment**. It stays in the local user profile and is never sent to an external service. The database keeps at most 100 saved results; it does not retain source policy files or exact statement excerpts. The sanitizer removes fields with common credential-related names and redacts several recognizable credential patterns, but it is not a secret scanner and cannot guarantee that arbitrary secret text is removed. Findings, action/resource names, policy labels, and principal details may still be sensitive; use the history delete or clear controls when finished. See [local scan history and schema](docs/scan-history.md).
+
 This tool is a heuristic assessment aid, not a complete AWS IAM policy evaluator. It does not compute effective permissions across every AWS policy type and context. Conditions are not semantically evaluated; some resource/effect overlaps and unsupported constructs are marked conditional, indeterminate, or unsupported. A clean scan is not proof that a policy is safe. See [detection rules and limitations](docs/detection-rules.md).
 
 ## Architecture
 
-The repository keeps the implementation in a small set of focused modules under `src/`: `parser.py`, `detector.py`, `action_metadata.py`, `exclusions.py`, `risk.py`, `assessment.py`, `account_scan.py`, `report.py`, `aws_integration.py`, and `cli.py`/`web.py`. Tests are in `tests/`; synthetic inputs are in `examples/`; focused technical notes are in `docs/`.
+The repository keeps the implementation in a small set of focused modules under `src/`: `parser.py`, `detector.py`, `action_metadata.py`, `exclusions.py`, `risk.py`, `assessment.py`, `bulk_assessment.py`, `account_scan.py`, `remediation.py`, `report.py`, `aws_integration.py`, and `cli.py`/`web.py`. Tests are in `tests/`; synthetic inputs are in `examples/`; focused technical notes are in `docs/`.
 
 ## Technologies
 
@@ -86,7 +92,9 @@ Run the local browser app after installing the optional web dependencies:
 python -m src.web
 ```
 
-Open `http://127.0.0.1:8000/`. The UI supports single-policy and account snapshot modes, optional YAML exclusions, severity filtering, and JSON/HTML report downloads. For Vite development mode and detailed commands, see [the web application guide](docs/web-application.md). For all CLI options, run `python -m src.cli --help` or read [CLI documentation](docs/cli.md).
+Open `http://127.0.0.1:8000/`. The UI supports single-policy, bulk-policy, and account snapshot modes, optional YAML exclusions, severity filtering, JSON/HTML report downloads, and opt-in local assessment history. Bulk assessment supports up to 20 files, 1 MiB per file, and 10 MiB total. For result details and API format, see [bulk assessment](docs/bulk-assessment.md). For Vite development mode and detailed commands, see [the web application guide](docs/web-application.md). For all CLI options, run `python -m src.cli --help` or read [CLI documentation](docs/cli.md).
+
+After a Single Policy Scan, open **Policy Remediation** and generate a proposal. Review the original and proposed JSON, validation, remaining findings, and each suggested review item. The current rule set deliberately marks wildcard permissions, sensitive permissions, and privilege-escalation findings for manual review because findings do not establish workload requirements. The proposal therefore remains unchanged unless a future evidence-supported rule can safely narrow it. Check the acknowledgement box to enable the JSON download. This does not deploy or apply policy changes. See [remediation proposal behavior and limitations](docs/remediation.md).
 
 ## Screenshots
 
@@ -94,7 +102,7 @@ Screenshots are not currently checked into this repository. To capture current U
 
 ## Example input and output
 
-The smallest example is [`examples/safe-policy.json`](examples/safe-policy.json). Broader synthetic examples and the authorization-details snapshot are in [`examples/`](examples/). JSON output includes grouped findings, category-match and unique-action counts, severity summaries, analysis statuses, and limitations. HTML reports begin with an executive summary and severity chart, then show category counts, risk descriptions, prioritized remediation, expandable action-level details, AWS access-level metadata, analysis notes, and methodology limitations. Single Policy and Account-Level reports use the same presentation and preserve their respective assessment details. The browser UI can download both report formats. See [reporting](docs/reporting.md).
+The smallest example is [`examples/safe-policy.json`](examples/safe-policy.json). Broader synthetic examples and the authorization-details snapshot are in [`examples/`](examples/). JSON output includes grouped findings, category-match and unique-action counts, severity summaries, analysis statuses, and limitations. HTML reports begin with a concise executive summary and charts, then show category counts and category-grouped findings with expandable action-level evidence, AWS access-level metadata, and corrective actions beside each finding. Single Policy, Bulk and Account-Level reports retain their assessment context. The dashboard likewise groups related actions under each category and derives counts from the returned findings. The browser UI can download both report formats. See [reporting](docs/reporting.md).
 
 ## Testing
 
@@ -104,7 +112,8 @@ Run the Python suite with `python -m unittest discover -s tests -v`. Run static 
 
 - The action metadata is a pinned snapshot and can lag AWS service updates.
 - The supported parser grammar and rule catalogs do not model every IAM feature or every service-specific semantic.
+- Remediation is currently a conservative, proposal-only review workflow, not an automatic policy-minimization engine. Single-policy and account-level findings can be reviewed against their associated policy; no permissions are removed merely because they are flagged. Proposal validation is structural and heuristic, not an AWS policy simulator or a proof of safety. The application never applies or deploys a proposal to AWS.
 - Conditions, policy interactions, resource policies, permissions boundaries, and organization-level controls are not fully evaluated as one effective-permission result.
 - Account scans analyze the provided snapshot; stale or incomplete snapshots may omit current account state.
-- The local web server has no authentication, persistence, or multi-user deployment protections. Keep it bound to loopback and do not expose it to an untrusted network.
+- The local web server has no authentication or multi-user deployment protections. History is stored in a local SQLite database only. Keep the server bound to loopback and do not expose it to an untrusted network.
 - AWS download and multi-account commands can access AWS when explicitly invoked. The web interface and offline tests do not.

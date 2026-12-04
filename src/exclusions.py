@@ -106,6 +106,23 @@ class Exclusions:
             for wildcard in result.service_wildcards
             if not self.is_action_always_excluded("*" if wildcard == "*" else f"{wildcard}:*")
         )
+        statement_indexes = result.finding_statement_indexes or {}
+        filtered_indexes = {
+            category: {
+                item: indexes for item, indexes in items.items()
+                if item in filtered_findings.get(category, ())
+            }
+            for category, items in statement_indexes.items()
+            if category not in {"ServiceWildcard", "PrivilegeEscalation"}
+        }
+        filtered_indexes["ServiceWildcard"] = {
+            item: indexes for item, indexes in statement_indexes.get("ServiceWildcard", {}).items()
+            if item in wildcards
+        }
+        filtered_indexes["PrivilegeEscalation"] = {
+            item: indexes for item, indexes in statement_indexes.get("PrivilegeEscalation", {}).items()
+            if item in paths
+        }
         return DetectionResult(
             findings=filtered_findings,
             privilege_escalation_paths=paths,
@@ -113,6 +130,7 @@ class Exclusions:
             not_action_statements=result.not_action_statements,
             not_resource_statements=result.not_resource_statements,
             analysis_notes=result.analysis_notes,
+            finding_statement_indexes=filtered_indexes,
         )
 
 

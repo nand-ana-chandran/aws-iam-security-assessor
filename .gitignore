@@ -26,6 +26,11 @@ build/
 *.key
 
 # Local scan output and downloaded AWS account snapshots
+/history.sqlite3
+/history.sqlite3-*
+*.sqlite3
+*.sqlite3-*
+*.db
 /reports/
 /findings.json
 /report.html

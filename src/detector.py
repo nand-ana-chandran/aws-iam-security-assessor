@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections import defaultdict
 from typing import Mapping
 from src.action_metadata import (
     actions_matching_resources,
@@ -292,6 +293,7 @@ class DetectionResult:
     not_action_statements: tuple[int, ...]
     not_resource_statements: tuple[int, ...] = ()
     analysis_notes: tuple[str, ...] = ()
+    finding_statement_indexes: dict[str, dict[str, tuple[int, ...]]] | None = None
 
 
 def detect(
@@ -310,7 +312,10 @@ def detect(
     unrestricted_actions: set[str] = set()
     unrestrictable_actions: set[str] = set()
     deny_statements: list[tuple[set[str], tuple[str, ...], Mapping | None]] = []
-    allow_sources: dict[str, list[Statement]] = {}
+    allow_sources: dict[str, list[tuple[int, Statement]]] = {}
+    sensitive_source_indexes: dict[str, set[int]] = defaultdict(set)
+    impact_source_indexes: dict[str, dict[str, set[int]]] = defaultdict(lambda: defaultdict(set))
+    service_source_indexes: dict[str, set[int]] = defaultdict(set)
     impact_actions: dict[str, set[str]] = {
         "DataModification": set(),
         "InfrastructureModification": set(),
@@ -353,7 +358,7 @@ def detect(
             continue
 
         for action in normalized_expanded:
-            allow_sources.setdefault(action, []).append(statement)
+            allow_sources.setdefault(action, []).append((index, statement))
         if statement.has_condition:
             analysis_notes.add(
                 f"[CONDITIONAL] Statement[{index}] is an Allow with a Condition; its security effect was not evaluated, so matching findings were retained."
@@ -408,16 +413,25 @@ def detect(
 
         for pattern in statement.actions:
             _record_service_wildcard(pattern, service_wildcards)
+            wildcard_services = _services_for_wildcard_pattern(pattern)
+            for service in wildcard_services:
+                service_source_indexes[service].add(index)
 
         # Wildcard-only actions remain candidates regardless of resource ARN;
         # restrictable actions require Resource='*' unless all-risky mode is enabled.
         if statement.has_fully_unrestricted_resource or include_resource_constrained:
             unrestricted_actions.update(normalized_restrictable)
+            for action in normalized_restrictable:
+                sensitive_source_indexes[action].add(index)
         elif statement.has_broad_s3_bucket_wildcard:
             unrestricted_actions.update(normalized_restrictable & DATA_EXFILTRATION_ACTIONS)
             unrestricted_actions.update(normalized_restrictable & CREDENTIALS_EXPOSURE_ACTIONS)
+            for action in normalized_restrictable & (DATA_EXFILTRATION_ACTIONS | CREDENTIALS_EXPOSURE_ACTIONS):
+                sensitive_source_indexes[action].add(index)
         unrestricted_actions.update(normalized_wildcard_only)
         unrestrictable_actions.update(normalized_wildcard_only)
+        for action in normalized_wildcard_only:
+            sensitive_source_indexes[action].add(index)
 
         # AWS access levels describe API capability. Security impacts come from
         # the independent action-name/impact catalog below.
@@ -430,6 +444,7 @@ def detect(
         for action in impact_candidates:
             for category in _impact_categories(action):
                 impact_actions[category].add(action)
+                impact_source_indexes[category][action].add(index)
 
     fully_denied_actions: set[str] = set()
     for action, allow_statements in allow_sources.items():
@@ -441,11 +456,11 @@ def detect(
                 and deny_condition == allow.condition
                 for denied_actions, deny_resources, deny_condition in deny_statements
             )
-            for allow in allow_statements
+            for _, allow in allow_statements
         ):
             fully_denied_actions.add(action)
     for action, allow_statements in allow_sources.items():
-        for allow in allow_statements:
+        for _, allow in allow_statements:
             for denied_actions, deny_resources, deny_condition in deny_statements:
                 if action not in denied_actions:
                     continue
@@ -470,6 +485,27 @@ def detect(
         for name, required_actions in PRIVILEGE_ESCALATION_PATHS.items()
         if required_actions <= sensitive_actions
     )
+    statement_indexes: dict[str, dict[str, tuple[int, ...]]] = {}
+    for category, actions in categories.items():
+        per_item: dict[str, tuple[int, ...]] = {}
+        for action in actions:
+            if category in impact_source_indexes:
+                indexes = impact_source_indexes[category].get(action, set())
+            else:
+                indexes = sensitive_source_indexes.get(action, set())
+            per_item[action] = tuple(sorted(indexes))
+        statement_indexes[category] = per_item
+    statement_indexes["ServiceWildcard"] = {
+        service: tuple(sorted(indexes)) for service, indexes in service_source_indexes.items()
+    }
+    statement_indexes["PrivilegeEscalation"] = {
+        path: tuple(sorted({
+            index
+            for action in PRIVILEGE_ESCALATION_PATHS[path]
+            for index in sensitive_source_indexes.get(action, set())
+        }))
+        for path in paths
+    }
     return DetectionResult(
         findings=categories,
         privilege_escalation_paths=paths,
@@ -477,6 +513,7 @@ def detect(
         not_action_statements=tuple(not_action_indexes),
         not_resource_statements=tuple(not_resource_indexes),
         analysis_notes=tuple(sorted(analysis_notes)),
+        finding_statement_indexes=statement_indexes,
     )
 
 
@@ -504,3 +541,11 @@ def _record_service_wildcard(pattern: str, services: set[str]) -> None:
         return
     if ":" in pattern and pattern.split(":", 1)[1] == "*":
         services.add(pattern.split(":", 1)[0].casefold())
+
+
+def _services_for_wildcard_pattern(pattern: str) -> tuple[str, ...]:
+    if pattern == "*":
+        return tuple(all_service_prefixes())
+    if ":" in pattern and pattern.split(":", 1)[1] == "*":
+        return (pattern.split(":", 1)[0].casefold(),)
+    return ()

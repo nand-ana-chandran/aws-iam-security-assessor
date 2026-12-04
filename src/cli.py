@@ -253,9 +253,9 @@ def _scan_policy(args: argparse.Namespace) -> int:
         if Path(args.output_json).resolve() == Path(args.output_html).resolve():
             raise OSError("JSON and HTML reports must use different output paths.")
     if args.output_json:
-        write_json_report(assessment, args.output_json, policy_name)
+        write_json_report(assessment, args.output_json, policy_name, policy.raw)
     if args.output_html:
-        write_html_report(assessment, args.output_html, policy_name)
+        write_html_report(assessment, args.output_html, policy_name, policy.raw)
     _print_assessment(assessment)
     if args.output_json:
         print(f"JSON report saved to {args.output_json}")

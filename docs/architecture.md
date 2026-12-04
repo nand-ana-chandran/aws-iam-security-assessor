@@ -8,9 +8,11 @@ The assessor is a local Python application with an optional React interface. Its
 4. `exclusions.py` validates and applies policy, principal, and action filters.
 5. `risk.py` assigns severity, explanations, and remediation guidance.
 6. `report.py` generates JSON and self-contained HTML reports.
-7. `cli.py` exposes local policy, account-snapshot, and resource-policy scans. `web.py` provides optional FastAPI endpoints used by the React interface.
+7. `bulk_assessment.py` applies the shared assessment flow independently to uploaded policies, retains per-file failures, and annotates findings with policy and statement provenance.
+8. `cli.py` exposes local policy, account-snapshot, and resource-policy scans. `web.py` provides optional FastAPI endpoints used by the React interface.
+9. `scan_history.py` stores explicitly saved, sanitized assessment JSON results in a per-user SQLite database and compares findings without invoking the scanner.
 
-The modules have focused responsibilities and share the same assessment flow. Account scanning reads a saved IAM authorization-details snapshot and associates policy findings with users, groups, and roles. AWS collection is a separate, explicit CLI operation. Offline policy and snapshot scans do not connect to AWS.
+The modules have focused responsibilities and share the same assessment flow. Account scanning reads a saved IAM authorization-details snapshot and associates policy findings with users, groups, and roles. Bulk scanning validates each file independently and keeps failures in the aggregate result. AWS collection is a separate, explicit CLI operation. Offline policy, bulk, and snapshot scans do not connect to AWS.
 
 ## Analysis boundaries
 

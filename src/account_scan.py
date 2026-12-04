@@ -40,6 +40,27 @@ class PolicyAssessment:
     attached_to: tuple[PrincipalReference, ...]
     assessment: RiskAssessment
     inherited_by: tuple[PrincipalReference, ...] = ()
+    policy_document: Mapping[str, Any] | None = None
+
+
+def policy_assessment_key(policy: PolicyAssessment) -> str:
+    """Return an opaque stable key that distinguishes principal-scoped policy records."""
+    identity = {
+        "source": policy.source,
+        "name": policy.name,
+        "policy_id": policy.policy_id,
+        "arn": policy.arn,
+        "attached_to": sorted(
+            (principal.principal_type, principal.principal_id, principal.name)
+            for principal in policy.attached_to
+        ),
+        "inherited_by": sorted(
+            (principal.principal_type, principal.principal_id, principal.name)
+            for principal in policy.inherited_by
+        ),
+    }
+    encoded = json.dumps(identity, sort_keys=True, separators=(",", ":"))
+    return sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def scan_authorization_details(
@@ -113,6 +134,7 @@ def scan_authorization_details(
                         arn=principal.arn,
                         attached_to=(principal,),
                         assessment=trust_assessment,
+                        policy_document=principal_detail["AssumeRolePolicyDocument"],
                     )
                 )
         for inline in principal_detail.get(_inline_policy_key(principal.principal_type), []):
@@ -267,6 +289,7 @@ def _assess_policy(
         attached_to=attached_to,
         assessment=classify(findings),
         inherited_by=inherited_by,
+        policy_document=parsed.raw,
     )
 
 

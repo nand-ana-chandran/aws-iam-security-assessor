@@ -48,6 +48,9 @@ def detect_trust_policy(
         "AssumableByAnyPrincipal": set(),
         "AssumableByAnyPrincipalWithConditions": set(),
     }
+    statement_indexes: dict[str, dict[str, set[int]]] = {
+        category: {} for category in categories
+    }
     for index, statement in enumerate(raw_statements):
         if not isinstance(statement, Mapping):
             raise TrustPolicyError(f"Trust policy Statement[{index}] must be an object.")
@@ -67,10 +70,12 @@ def detect_trust_policy(
                     else "AssumableByAnyPrincipal"
                 )
                 categories[category].add(principal)
+                statement_indexes[category].setdefault(principal, set()).add(index)
                 continue
             service_prefix = _compute_service_prefix(principal)
             if service_prefix:
                 categories["AssumableByComputeService"].add(service_prefix)
+                statement_indexes["AssumableByComputeService"].setdefault(service_prefix, set()).add(index)
             account_id = _account_id(principal)
             if (
                 account_id
@@ -78,12 +83,19 @@ def detect_trust_policy(
                 and account_id not in exclusions.known_accounts
             ):
                 categories["AssumableByCrossAccountPrincipal"].add(principal)
+                statement_indexes["AssumableByCrossAccountPrincipal"].setdefault(principal, set()).add(index)
 
     return DetectionResult(
         findings={category: tuple(sorted(values)) for category, values in categories.items()},
         privilege_escalation_paths=(),
         service_wildcards=(),
         not_action_statements=(),
+        finding_statement_indexes={
+            category: {
+                item: tuple(sorted(indexes)) for item, indexes in items.items()
+            }
+            for category, items in statement_indexes.items()
+        },
     )
 
 

@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 import unittest
 
-from src.account_scan import AccountScanError, scan_authorization_details
+from src.account_scan import AccountScanError, policy_assessment_key, scan_authorization_details
 from src.exclusions import Exclusions
 
 
@@ -158,6 +158,11 @@ class AccountScanTests(unittest.TestCase):
             {result.attached_to[0].name for result in shared_results},
             {"alice", "worker"},
         )
+        self.assertNotEqual(
+            policy_assessment_key(shared_results[0]),
+            policy_assessment_key(shared_results[1]),
+        )
+        self.assertEqual(shared_results[0].policy_document, shared_results[1].policy_document)
 
     def test_conditioned_policy_findings_are_retained_and_annotated(self):
         data = account_data()
